@@ -1,0 +1,385 @@
+-- libary ray
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+local function LoadConfigurationWait() 
+task.wait(6)
+Rayfield:LoadConfiguration()
+end
+
+
+-- Services declaration
+local playersService = game:GetService("Players")
+local lightingService = game:GetService("Lighting")
+local userInputService = game:GetService("UserInputService")
+local runService = game:GetService("RunService")
+local replicatedStorage = game:GetService("ReplicatedStorage")
+local materialService = game:GetService("MaterialService")
+local workspaceService = game:GetService("Workspace")
+local statsService = game:GetService("Stats")
+local debrisService = game:GetService("Debris")
+local textChatService = game:GetService("TextChatService")
+
+local Window = Rayfield:CreateWindow({
+   Name = "v5",
+   Icon = "cat",
+   LoadingTitle="",
+   LoadingSubtitle="By IamSkitten",
+   ShowText=" ",
+   Theme="Default",
+   ToggleUIKeybind="K",
+   DisableRayfieldPrompts=true,
+   DisableBuildWarnings= false,
+   ConfigurationSaving= {
+   Enabled= true,
+   FolderName="SkittenConfigFolder2",
+   FileName="SkittenConfigFile2"},
+   Discord={ Enabled = false,Invite = "",RememberJoins = true},
+   KeySystem=false,
+   KeySettings={
+   Title = "SkittenPass",
+   Subtitle="",
+   Note="",
+   FileName="SkittenPass1",
+   SaveKey=false,
+   GrabKeyFromSite=false,
+   Key={"1989","Hi","1","nil"}
+   }
+})
+
+--Mods
+local chanceRotationMode = "HRP Snap" -- "HRP Snap" or "Camera Track"
+local cameraSmoothness = 8               -- higher = faster tracking
+local cameraSmoothingMethod = "Frame Delta" -- "Frame Delta" or "RenderStepped Wait"
+local cameraSmoothPreset = "Balanced"
+local predictionMode = "Ping Only"
+local customPredictionSeconds = 0
+local smoothValues = {
+    ["Very Soft"] = 4,
+    ["Soft"] = 6,
+    ["Balanced"] = 8,
+    ["Snappy"] = 10,
+    ["Very Snappy"] = 18
+}
+
+-- Can mod
+local chanceMovementThreshold = 0.5
+local chancePlayerHumanoid, chancePlayerHRP = nil, nil
+local chanceLastTriggerTime = 0
+local chanceAiming = false
+local chanceOriginalWS, chanceOriginalAutoRotate = nil, nil
+local chanceActiveTrack = nil
+----------------------------------------------------------------
+-- Sentinel Tab
+----------------------------------------------------------------
+local SentinelTab = Window:CreateTab("Sentinel", "cat") -- Title, Image
+----------------------------------------------------------------
+-- Chance Section
+----------------------------------------------------------------
+local ChanceSection = SentinelTab:CreateSection("Chance")
+
+-- Variables
+local chanceActive      = false
+local chanceAimDuration = 1.6 -- pretty good time
+local chanceAimTargets  = {
+  "Slasher",
+  "c00lkidd",
+  "JohnDoe",
+  "1x1x1x1",
+  "Noli",
+  "Sixer", 
+  "Nosferatu"
+}
+
+-- Aim Shoot Toggle
+local AimToggle = SentinelTab:CreateToggle({
+    Name = "Aim 'Shoot'",
+    CurrentValue = false,
+    Flag = "Aim_One_Shot_toggle", -- Unique identifier for config saving
+    Callback = function(state)
+        chanceActive = state
+    end,
+})
+
+-- Custom Prediction Slider
+local CustomPredictionSlider = SentinelTab:CreateSlider({
+    Name = "Custom Prediction Seconds",
+    Range = {0, 1.80},
+    Increment = 0.01,
+    Suffix = "0.23",
+    CurrentValue = 0,
+    Flag = "CustomPredictionSeconds", -- Added a unique flag
+    Callback = function(value)
+        customPredictionSeconds = value
+    end,
+})
+
+-- Rotation Type Dropdown
+local RotationDropdown = SentinelTab:CreateDropdown({
+    Name = "Rotation Type",
+    Options = {"HRP Snap", "Camera Track"},
+    CurrentOption = "HRP Snap",
+    MultipleOptions = false,
+    Flag = "RotationType", -- Unique flag
+    Callback = function(value)
+        chanceRotationMode = value
+    end,
+})
+
+-- Camera Smoothing Method Dropdown
+local CameraSmoothingDropdown = SentinelTab:CreateDropdown({
+    Name = "Camera Smoothing Method",
+    Options = {"Frame Delta", "RenderStepped Wait"},
+    CurrentOption = "Frame Delta",
+    MultipleOptions = false,
+    Flag = "CameraSmoothingMethod", -- Unique flag
+    Callback = function(value)
+        cameraSmoothingMethod = value
+    end,
+})
+
+-- Camera Smoothness Preset Dropdown
+local CameraSmoothnessPresetDropdown = SentinelTab:CreateDropdown({
+    Name = "Camera Smoothness Preset",
+    Options = {"Very Soft", "Soft", "Balanced", "Snappy", "Very Snappy"},
+    CurrentOption = "Balanced", -- Set a valid default option
+    MultipleOptions = false,
+    Flag = "CameraSmoothnessPreset", -- Unique flag
+    Callback = function(value)
+        cameraSmoothness = smoothValues[value]
+    end,
+})
+
+-- Prediction Type Dropdown
+local PredictionDropdown = SentinelTab:CreateDropdown({
+    Name = "Prediction Type",
+    Options = {
+        "Ping Only",
+        "Ping + 0.05s",
+        "Ping + 0.10s",
+        "Ping + 0.15s",
+        "Ping + 0.20s",
+        "Custom Seconds"
+    },
+    CurrentOption = "Ping Only", -- Fixed to a string instead of table
+    MultipleOptions = false,
+    Flag = "PredictionType",
+    Callback = function(value)
+        predictionMode = value
+    end,
+})
+
+
+
+-- Animation IDs that trigger aim
+local chanceAimAnimationIds = {
+    "133491532453922", -- M2 Chance (M1-M4)
+    "133607163653602", -- M4 Chance
+    "76649505662612",  -- MLG Chance
+    "86371356500204",  -- Retro
+    "131189930305001", -- Nutcracker
+    "103601716322988", -- Outlaw
+    "74687476269316",  -- (Unknown / Not listed above)
+    "111512633767170", --gold chance?
+    "111384272984267"  -- Big Game Hunter
+
+}
+
+
+-- Setup character references
+local function chanceConfigureCharacter(char)
+           
+    chancePlayerHumanoid = char:FindFirstChild("Humanoid")
+         chancePlayerHRP = char:FindFirstChild("HumanoidRootPart")
+         
+chanceConnectAnimationListener()
+end
+
+if playersService.LocalPlayer.Character then
+    chanceConfigureCharacter(playersService.LocalPlayer.Character)
+end
+playersService.LocalPlayer.CharacterAdded:Connect(chanceConfigureCharacter)
+
+-- Find valid killer target
+local function chanceFindValidTarget()
+    local killersFolder = workspaceService:FindFirstChild("Players") and workspaceService.Players:FindFirstChild("Killers")
+    if not killersFolder then return nil end
+    for _, name in ipairs(chanceAimTargets) do
+        local target = killersFolder:FindFirstChild(name)
+        if target and target:FindFirstChild("HumanoidRootPart") then
+            return target.HumanoidRootPart
+        end
+    end
+    return nil
+end
+
+
+
+
+
+
+
+
+
+
+
+
+-- Ping-based prediction with optional extra seconds
+local function chancePredictPosition(targetHRP)
+    if not targetHRP then return nil end
+
+    -- Get ping compensation
+    local pingMs = statsService.Network.ServerStatsItem["Data Ping"]:GetValue()
+    local latencySeconds = pingMs / 1000
+
+    local velocity = targetHRP.AssemblyLinearVelocity or targetHRP.Velocity
+
+    if velocity.Magnitude > chanceMovementThreshold then
+
+        -- Determine extra seconds from dropdown
+        local extraSeconds = 0
+
+        if predictionMode == "Ping + 0.23s" then
+            extraSeconds = 0.23
+        elseif predictionMode == "Ping + 0.27s" then
+            extraSeconds = 0.27
+        elseif predictionMode == "Ping + 0.15s" then
+            extraSeconds = 0.15
+        elseif predictionMode == "Ping + 0.20s" then
+            extraSeconds = 0.20
+        elseif predictionMode == "Custom Seconds" then
+            extraSeconds = customPredictionSeconds
+        end
+
+        -- Camera mode ignores extra lead
+        if chanceRotationMode == "Camera Track" then
+            extraSeconds = customPredictionSeconds
+        end
+
+        local totalPredictionTime = latencySeconds + extraSeconds
+        local finalPrediction = targetHRP.Position + (velocity * totalPredictionTime)
+
+        return finalPrediction
+    end
+
+    return targetHRP.Position
+end
+
+local function chanceConnectAnimationListener()
+    if not chancePlayerHumanoid then return end
+
+    chancePlayerHumanoid.AnimationPlayed:Connect(function(track)
+        local id = track.Animation.AnimationId:match("%d+")
+        if id and table.find(chanceAimAnimationIds, id) then
+            chanceActiveTrack = track
+            chanceAiming = true
+            chanceLastTriggerTime = tick()
+
+            chanceOriginalWS = chancePlayerHumanoid.WalkSpeed
+            chanceOriginalAutoRotate = chancePlayerHumanoid.AutoRotate
+
+            track.Stopped:Once(function()
+                chanceActiveTrack = nil
+            end)
+        end
+    end)
+end
+
+
+-- Detect aim animation start
+local function chanceCheckAimAnimation()
+    if not chancePlayerHumanoid or chanceActiveTrack then return false end
+    for _, track in ipairs(chancePlayerHumanoid:GetPlayingAnimationTracks()) do
+        local id = track.Animation.AnimationId:match("%d+")
+        if id and table.find(chanceAimAnimationIds, id) then
+            chanceActiveTrack = track
+            track.Stopped:Once(function()
+                chanceActiveTrack = nil
+            end)
+            return true
+        end
+    end
+    return false
+end
+
+
+--main aim loop
+runService.RenderStepped:Connect(function(dt)
+    -- START AIM WHEN ANIMATION DETECTED
+    if chanceActive and chanceCheckAimAnimation() then
+        chanceAiming = true
+        chanceLastTriggerTime = tick()
+        chanceOriginalWS = chancePlayerHumanoid.WalkSpeed
+        chanceOriginalAutoRotate = chancePlayerHumanoid.AutoRotate
+    end
+
+    if chanceAiming then
+        local elapsed = tick() - chanceLastTriggerTime
+        local targetHRP = chanceFindValidTarget()
+
+        if not targetHRP 
+            or (targetHRP.Position - chancePlayerHRP.Position).Magnitude < 6 
+            or elapsed > chanceAimDuration then
+
+            chanceAiming = false
+            if chanceOriginalWS and chanceOriginalAutoRotate ~= nil then
+                chancePlayerHumanoid.WalkSpeed = chanceOriginalWS
+                chancePlayerHumanoid.AutoRotate = chanceOriginalAutoRotate
+                chanceOriginalWS, chanceOriginalAutoRotate = nil, nil
+            end
+            return
+        end
+
+        -- Stop the body from spinning
+        chancePlayerHumanoid.AutoRotate = false
+        chancePlayerHRP.AssemblyAngularVelocity = Vector3.zero
+
+        local predicted = chancePredictPosition(targetHRP)
+        if predicted then
+            if chanceRotationMode == "HRP Snap" then
+                -- Instant HRP snap
+                local targetCF = CFrame.new(chancePlayerHRP.Position, predicted)
+                chancePlayerHRP.CFrame = targetCF
+
+            else -- Camera Track mode
+                local camera = workspaceService.CurrentCamera
+                if camera then
+                    local currentCF = camera.CFrame
+                    local newCF = CFrame.new(currentCF.Position, predicted)
+                    local alpha
+
+                    -- Choose smoothing method
+                    if cameraSmoothingMethod == "Frame Delta" then
+                        alpha = math.clamp(dt * cameraSmoothness, 0, 1)
+                        camera.CFrame = currentCF:Lerp(newCF, alpha)
+                    elseif cameraSmoothingMethod == "RenderStepped Wait" then
+                        alpha = math.clamp(dt * cameraSmoothness, 0, 1)
+                        camera.CFrame = currentCF:Lerp(newCF, alpha)
+                        
+                      
+                    end
+                end
+            end
+        end
+    end
+end)
+
+
+----------------------------------------------------------------
+-- Interface Tab
+----------------------------------------------------------------
+local InterfaceTab = Window:CreateTab("Interface", "scan")
+
+InterfaceTab:CreateSection("UI Functions")
+
+InterfaceTab:CreateButton({
+    Name = "Close UI",
+    Callback = function()
+        Rayfield:Destroy()
+    end
+})
+
+LoadConfigurationWait()
+
+
+
+
+
